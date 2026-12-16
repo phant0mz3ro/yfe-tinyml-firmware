@@ -56,12 +56,20 @@ static void processTask(void*) {
     taskEXIT_CRITICAL(&ringMux);
 
     // Placeholder processing: RMS of X. Edge Impulse inference goes here later.
+    // Placeholder processing: RMS of X with the DC offset (gravity/tilt) removed.
+    float mean = 0;
+    for (int i = 0; i < WINDOW_SIZE; i++) mean += window[i].x;
+    mean /= WINDOW_SIZE;
     float acc = 0;
-    for (int i = 0; i < WINDOW_SIZE; i++) acc += window[i].x * window[i].x;
+    for (int i = 0; i < WINDOW_SIZE; i++) {
+      float d = window[i].x - mean;
+      acc += d * d;
+    }
     float rms = sqrtf(acc / WINDOW_SIZE);
 
-    Serial.printf("window ready #%lu  rmsX=%.3f g  dt[min,max]=[%ld,%ld] us\n",
-                  (unsigned long)seq++, rms, (long)dtMinUs, (long)dtMaxUs);
+    Serial.printf("window ready #%lu  rmsX=%.4f g (DC removed)  dt[min,max]=[%ld,%ld] us  i2cErr=%lu\n",
+                  (unsigned long)seq++, rms, (long)dtMinUs, (long)dtMaxUs,
+                  (unsigned long)sensor_error_count());
     dtMinUs = INT32_MAX;
     dtMaxUs = 0;
   }

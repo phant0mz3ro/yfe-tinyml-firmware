@@ -10,3 +10,5 @@ struct Sample {
 
 bool   sensor_init();
 Sample sensor_read();
+
+uint32_t sensor_error_count();  // failed reads since boot (0 for the fake sensor)

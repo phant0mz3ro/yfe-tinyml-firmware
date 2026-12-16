@@ -21,3 +21,6 @@ static_assert(1000 % SAMPLE_RATE_HZ == 0,
 #define PIN_SPI_MOSI     23
 #define PIN_SPI_CS       5
 #define PIN_ADXL_INT1    4
+// I2C pins for the GY-521 (MPU6050) stand-in, classic ESP32 defaults
+#define PIN_I2C_SDA      21
+#define PIN_I2C_SCL      22
