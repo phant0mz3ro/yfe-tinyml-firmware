@@ -14,24 +14,46 @@ static TaskHandle_t processTaskHandle = nullptr;
 static volatile int32_t dtMinUs = INT32_MAX;
 static volatile int32_t dtMaxUs = 0;
 
+static volatile bool windowBad = false;  // set by sampling task for each finished window
+
+static volatile uint32_t dtOutCount = 0;  // intervals outside 700-1300 us
+static volatile uint32_t dtOutIdx   = 0;  // window index of the latest outlier
+
+
 static void samplingTask(void*) {
   const TickType_t period = pdMS_TO_TICKS(1000 / SAMPLE_RATE_HZ);
   TickType_t lastWake = xTaskGetTickCount();
   int64_t prevUs = 0;
   uint32_t count = 0;
+  bool bad = false;          // true if anything went wrong in the current window
+  uint32_t lastErr = 0;
 
   for (;;) {
     vTaskDelayUntil(&lastWake, period);
+
+    // Resync: if we are more than 2 periods late, skip the overdue slots
+    TickType_t now = xTaskGetTickCount();
+    if ((TickType_t)(now - lastWake) > 2 * period) {
+      lastWake = now;
+      bad = true;
+    }
 
     int64_t nowUs = esp_timer_get_time();
     if (prevUs != 0) {
       int32_t dt = (int32_t)(nowUs - prevUs);
       if (dt < dtMinUs) dtMinUs = dt;
       if (dt > dtMaxUs) dtMaxUs = dt;
+      if (dt > 1300 || dt < 700) {
+        dtOutCount++;
+        dtOutIdx = count % WINDOW_SIZE;
+        bad = true;
+      }
     }
     prevUs = nowUs;
 
     Sample s = sensor_read();
+    uint32_t err = sensor_error_count();
+    if (err != lastErr) { lastErr = err; bad = true; }
 
     taskENTER_CRITICAL(&ringMux);
     ring.push(s);
@@ -39,6 +61,8 @@ static void samplingTask(void*) {
 
     count++;
     if (count >= WINDOW_SIZE && (count % WINDOW_STRIDE) == 0) {
+      windowBad = bad;
+      bad = false;
       xTaskNotifyGive(processTaskHandle);
     }
   }
@@ -67,11 +91,16 @@ static void processTask(void*) {
     }
     float rms = sqrtf(acc / WINDOW_SIZE);
 
-    Serial.printf("window ready #%lu  rmsX=%.4f g (DC removed)  dt[min,max]=[%ld,%ld] us  i2cErr=%lu\n",
-                  (unsigned long)seq++, rms, (long)dtMinUs, (long)dtMaxUs,
+    bool bad = windowBad;
+    Serial.printf("window ready #%lu  %s  rmsX=%.4f g  dt[min,max]=[%ld,%ld] us  out=%lu @%lu  i2cErr=%lu\n",
+                  (unsigned long)seq++, bad ? "BAD" : "ok", rms,
+                  (long)dtMinUs, (long)dtMaxUs,
+                  (unsigned long)dtOutCount, (unsigned long)dtOutIdx,
                   (unsigned long)sensor_error_count());
     dtMinUs = INT32_MAX;
     dtMaxUs = 0;
+    dtOutCount = 0;
+    dtOutIdx = 0;
   }
 }
 

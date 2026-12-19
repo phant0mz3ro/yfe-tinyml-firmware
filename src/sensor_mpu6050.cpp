@@ -38,6 +38,7 @@ static bool readRegs(uint8_t reg, uint8_t* buf, size_t len) {
 bool sensor_init() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Wire.setClock(400000);
+  Wire.setTimeOut(5);  // ms; stop a failed read from blocking for a long time
 
   uint8_t who = 0;
   if (!readRegs(REG_WHO_AM_I, &who, 1)) {
